@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+backend/.env
+.env.local
+.DS_Store
+*.pyc
+__pycache__
+*.egg-info
+.venv
+venv
+.pytest_cache
+.mypy_cache
+*.egg
