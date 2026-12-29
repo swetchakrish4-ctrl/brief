@@ -45,7 +45,7 @@ def _first_paid_phrase(source: str) -> Optional[str]:
 
 def detect_pricing_contradiction(source_text: str) -> Optional[ContradictionFinding]:
     """Detect a free-vs-paid pricing conflict using concrete signals in the text."""
-    source = source_text or ""
+    source = re.sub(r"\bfree[- ]trial\b", "trial", source_text or "", flags=re.IGNORECASE)
     free_match = _FREE_RE.search(source)
     if not free_match:
         return None
@@ -92,3 +92,46 @@ def ai_mentions_pricing_conflict(finding: ContradictionFinding) -> bool:
     has_free = "free" in text
     has_paid = bool(PAID_KEYWORDS_RE.search(text))
     return has_free and has_paid
+
+
+_ONE_PAGE_RE = re.compile(r"\b(?:single|one|1)[ -]page\b", re.IGNORECASE)
+_MANY_PAGES_RE = re.compile(
+    r"\b(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|\d{2,})\s+(?:\w+\s+)?pages\b",
+    re.IGNORECASE,
+)
+
+
+def detect_page_contradiction(source_text: str) -> Optional[ContradictionFinding]:
+    """Detect a single-page request that also asks for several pages."""
+    one = _ONE_PAGE_RE.search(source_text or "")
+    many = _MANY_PAGES_RE.search(source_text or "")
+    if not (one and many):
+        return None
+    return ContradictionFinding(
+        title="Potential contradiction: single page vs several pages",
+        statements=[one.group(0), many.group(0)],
+        explanation="The request mentions both a single page and several pages.",
+        impact="The page count changes the scope and the estimate.",
+        suggested_question="Should this be one page or several separate pages?",
+        priority="high",
+    )
+
+
+_CHEAP_RE = re.compile(r"\b(?:very cheap|cheap|low[- ]budget|low[- ]cost|affordable)\b", re.IGNORECASE)
+_BIG_RE = re.compile(r"\b(?:mobile app|payments?|live chat|booking system|marketplace)\b", re.IGNORECASE)
+
+
+def detect_budget_scope_contradiction(source_text: str) -> Optional[ContradictionFinding]:
+    """A very low budget alongside several costly features may not fit."""
+    cheap = _CHEAP_RE.search(source_text or "")
+    big = list(dict.fromkeys(m.group(0).lower() for m in _BIG_RE.finditer(source_text or "")))
+    if not cheap or len(big) < 2:
+        return None
+    return ContradictionFinding(
+        title="Potential contradiction: low budget vs large scope",
+        statements=[cheap.group(0), *big],
+        explanation="The request asks for low cost and also for several features that take significant work.",
+        impact="The full scope may not fit the budget.",
+        suggested_question="What is your maximum budget, and which features matter most if not all fit?",
+        priority="high",
+    )

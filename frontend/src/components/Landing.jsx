@@ -17,6 +17,7 @@ import {
   PRIVACY_NOTICE_INPUT,
 } from '../utils/constants';
 import ErrorBanner from './ErrorBanner';
+import { parseThread } from '../utils/thread';
 
 const FEATURES = [
   {
@@ -63,7 +64,11 @@ export default function Landing({
   loading,
   inputError,
   actionError,
+  clientName,
+  onClientChange,
 }) {
+  const senders = [...new Set(parseThread(requestText).map((m) => m.sender))]
+    .filter((name) => name !== 'Original message');
   const trimmedLength = requestText.trim().length;
   const overLimit = trimmedLength > MAX_REQUEST_CHARS;
 
@@ -115,6 +120,18 @@ export default function Landing({
               disabled={loading}
               spellCheck="true"
             />
+
+            {senders.length > 1 ? (
+              <div className="client-picker">
+                <label htmlFor="client-name">Who is the client?</label>
+                <select id="client-name" value={senders.includes(clientName) ? clientName : ''}
+                  onChange={(event) => onClientChange(event.target.value)} disabled={loading}>
+                  <option value="">Not sure</option>
+                  {senders.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+                <small>Other people’s suggestions won’t count unless the client agrees.</small>
+              </div>
+            ) : null}
 
             {inputError ? (
               <p id="input-error" className="input-error" role="alert">

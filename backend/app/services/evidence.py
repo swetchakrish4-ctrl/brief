@@ -22,7 +22,7 @@ from app.schemas.analysis import (
     TimelineItem,
     UnclearFinding,
 )
-from app.utils.text_utils import is_quote_supported, normalize_whitespace
+from app.utils.text_utils import is_quote_supported, normalize_whitespace, quote_fragments
 
 
 @dataclass
@@ -43,6 +43,23 @@ def _fallback_question(title: str) -> str:
     return f"Could you confirm the requirement: {cleaned}?"
 
 
+def _expand_ellipsis(quote: str, source_text: str) -> str:
+    """Replace an ellipsis quote like 'a ... b' with the exact verbatim span from source_text."""
+    if "..." not in quote and "…" not in quote:
+        return quote
+    frags = quote_fragments(quote)
+    if not frags:
+        return quote
+    lower = source_text.casefold()
+    start = lower.find(frags[0])
+    if start < 0:
+        return quote
+    end = lower.find(frags[-1], start)
+    if end < 0:
+        return quote
+    return source_text[start : end + len(frags[-1])].strip()
+
+
 def validate_evidence(draft: AnalysisData, source_text: str) -> EvidenceResult:
     result = EvidenceResult()
     downgraded_confirmed = 0
@@ -59,6 +76,7 @@ def validate_evidence(draft: AnalysisData, source_text: str) -> EvidenceResult:
         quote = finding.source_quote.strip()
         if is_quote_supported(quote, source_text):
             result.verified += 1
+            quote = _expand_ellipsis(quote, source_text)
             result.confirmed.append(
                 finding.model_copy(
                     update={

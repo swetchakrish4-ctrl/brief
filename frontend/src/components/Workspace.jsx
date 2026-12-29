@@ -1,3 +1,4 @@
+import { downloadBriefPdf } from '../utils/pdf';
 import {
   ClipboardCheck,
   Copy,
@@ -142,6 +143,21 @@ export default function Workspace({
             >
               <Download size={15} aria-hidden="true" />
               Download .txt
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                onNotify('Creating your PDF…', 'success');
+                downloadBriefPdf(brief)
+                  .then(() => onNotify('PDF downloaded.', 'success'))
+                  .catch(() => onNotify('Could not create the PDF.'));
+              }}
+              disabled={!brief || briefBusy}
+              title={!brief ? 'Generate the project brief first' : 'Download the brief as PDF'}
+            >
+              <Download size={15} aria-hidden="true" />
+              Download PDF
             </button>
           </div>
         </div>

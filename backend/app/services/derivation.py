@@ -585,7 +585,7 @@ def derive_suggested_responsibilities(analysis: AnalysisData) -> list[Responsibi
     if "domain" in missing_titles or "hosting" in missing_titles:
         suggestions.append(("Provide domain and hosting access", "domain"))
     if "platform" in missing_titles:
-        suggestions.append(("Confirm the target platforms for the app", "platform"))
+        suggestions.append(("Confirm the target platforms for the project", "platform"))
 
     results: list[ResponsibilityItem] = []
     for text, _ in suggestions:

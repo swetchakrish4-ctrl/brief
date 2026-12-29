@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import logging
-import os
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.staticfiles import StaticFiles
 
 from app.api.routes import router as api_router
 from app.config import Settings, get_settings
@@ -94,46 +94,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Something went wrong on the server. Please try again.",
         )
 
-    # Serve the built frontend static files. The React SPA uses absolute
-    # paths for its assets (/assets/*.js, /assets/*.css), so we mount the
-    # assets folder at /assets. All other non-API paths (including "/" and
-    # client-side routes like "/workspace") are caught by the fallback route
-    # below, which serves index.html so the React SPA can handle them.
-    #
-    # frontend/dist lives at the project root, alongside the backend/ folder.
-    # From backend/app/main.py that is two levels up, then frontend/dist. This
-    # works both locally and in the Docker image as long as the Docker image
-    # keeps the same layout (backend/ and frontend/ side by side).
-    frontend_dist = os.path.abspath(
-        os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "dist")
-    )
-    frontend_assets = os.path.join(frontend_dist, "assets")
-
     app.include_router(api_router)
 
-    # Serve compiled JS/CSS assets at /assets/*. The mount is checked before
-    # the catch-all route below, so real asset files are served directly.
-    if os.path.isdir(frontend_assets):
-        app.mount(
-            "/assets",
-            StaticFiles(directory=frontend_assets),
-            name="frontend_assets",
-        )
-
-    # SPA fallback: serve index.html for any path that is not an API route
-    # and not a static asset. The empty path ("/") is also handled here.
-    #
-    # IMPORTANT: this route is checked AFTER the API router's routes. If a
-    # request path starts with "api/" but does not match any API route, the
-    # API router would normally return 404 — but this catch-all would match
-    # first and serve index.html (200). To preserve correct 404 behaviour for
-    # unknown /api/* paths, we explicitly reject paths that start with
-    # "api/" or equal "api" here.
-    @app.get("/{full_path:path}", include_in_schema=False)
-    async def serve_frontend_spa(full_path: str) -> FileResponse:
-        if full_path.startswith("api/") or full_path == "api":
-            raise StarletteHTTPException(status_code=404, detail="Not Found")
-        return FileResponse(os.path.join(frontend_dist, "index.html"))
+    dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if dist.is_dir() and settings.app_env != "test":
+        app.mount("/", StaticFiles(directory=dist, html=True), name="frontend")
+    else:
+        @app.get("/", include_in_schema=False)
+        async def root() -> dict:
+            return {
+                "service": settings.app_name,
+                "version": settings.app_version,
+                "docs": "/docs",
+                "health": "/api/health",
+            }
 
     return app
 

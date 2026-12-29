@@ -20,6 +20,12 @@ import {
   normalizeQuestionsForUi,
   toBriefDraftPayload,
 } from './utils/normalize';
+import { withRetry } from './utils/retry';
+import { changedSections, diffAnalysis, sameTask } from './utils/diff';
+import { ChangedSections } from './utils/changedContext';
+import FollowUp from './components/FollowUp';
+import SaveStatus from './components/SaveStatus';
+import { buildValueHistory, parseThread } from './utils/thread';
 import { clearSession, loadSession, saveSession } from './utils/storage';
 import { validateRequestText } from './utils/validation';
 
@@ -41,6 +47,7 @@ export default function App() {
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
 
+  const briefBusyRef = useRef(false);
   const [briefGenerating, setBriefGenerating] = useState(false);
   const [briefRefining, setBriefRefining] = useState(false);
   const [briefError, setBriefError] = useState(null);
@@ -49,6 +56,23 @@ export default function App() {
   const [questionsError, setQuestionsError] = useState(null);
 
   const [newRequestOpen, setNewRequestOpen] = useState(false);
+  const [clientName, setClientName] = useState(() => {
+    try { return window.sessionStorage.getItem('briefready.client') || ''; } catch { return ''; }
+  });
+  const chooseClient = (name) => {
+    setClientName(name);
+    try { window.sessionStorage.setItem('briefready.client', name); } catch { /* storage off */ }
+  };
+  const [changes, setChanges] = useState(null);
+  // The questions that were asked before the first client reply (kept across reloads).
+  const [asked, setAsked] = useState(() => {
+    try { return JSON.parse(window.sessionStorage.getItem('briefready.asked')) || []; } catch { return []; }
+  });
+  const rememberAsked = (list) => {
+    setAsked(list);
+    try { window.sessionStorage.setItem('briefready.asked', JSON.stringify(list)); } catch { /* storage off */ }
+  };
+  const [previous, setPrevious] = useState(null);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
 
@@ -65,7 +89,7 @@ export default function App() {
     [],
   );
 
-  // Keep the session in this browser so edits survive a page refresh.
+  // Keep the session in this tab so edits survive a page refresh.
   useEffect(() => {
     saveSession({ requestText, analysis, brief, checklist, questions });
   }, [requestText, analysis, brief, checklist, questions]);
@@ -88,27 +112,78 @@ export default function App() {
     });
   };
 
-  const runAnalyze = async () => {
-    const validationMessage = validateRequestText(requestText);
+  const runAnalyze = async (followUp) => {
+    const isFollowUp = typeof followUp === 'string';
+    // A short "maybe later" decides nothing, so keep the current results.
+    if (isFollowUp && followUp.split(/\s+/).length <= 6 && !/\d/.test(followUp)
+        && /\b(maybe|later|not sure|don'?t know|will check|let me think)\b/i.test(followUp)) {
+      notify('That reply does not decide anything yet, so nothing was changed.');
+      return false;
+    }
+    const source = isFollowUp ? `${requestText}\n\nClient reply:\n${followUp}` : requestText;
+    const validationMessage = validateRequestText(source);
     if (validationMessage) {
       setInputError(validationMessage);
       setAnalysisError('');
-      return;
+      if (isFollowUp) notify(validationMessage);
+      return false;
     }
     setInputError('');
     setAnalysisError('');
     setAnalysisLoading(true);
     try {
-      const data = await api.analyzeRequest(requestText);
+      const data = await withRetry(() => api.analyzeRequest(source, clientName));
       setAnalysis(data);
-      setBrief(null);
-      setChecklist(normalizeChecklistForUi(data.checklist));
+      if (!isFollowUp) setBrief(null);
+      const fresh = normalizeChecklistForUi(data.checklist);
+      if (isFollowUp) {
+        setPrevious({ requestText, analysis, brief, checklist, questions });
+        if (!asked.length) rememberAsked(questions);
+        const diff = diffAnalysis(analysis, data);
+        const dropped = (data.removed_requirements || []).map((t) => new RegExp(`\\b${t}\\b`, 'i'));
+        const isDropped = (c) => dropped.some((r) => r.test(`${c.task} ${c.description}`));
+        // The new list replaces untouched AI tasks; your added or edited tasks are kept.
+        const values = buildValueHistory(parseThread(source));
+        const latest = (text) => values.reduce((out, v) => v.steps.slice(0, -1)
+          .reduce((t, s) => t.split(s.value).join(v.steps.at(-1).value), out), text);
+        const mine = checklist.filter((c) => c.touched && !isDropped(c))
+          .map((c) => ({ ...c, task: latest(c.task), description: latest(c.description) }));
+        const added = fresh.filter((c) => !checklist.some((o) => sameTask(o, c)));
+        const nextChecklist = [
+          ...mine,
+          ...fresh.filter((c) => !mine.some((m) => sameTask(m, c)))
+            .map((c, i) => ({ ...c, id: `new-${Date.now()}-${i}` })),
+        ];
+        const gone = checklist.filter((c) => !nextChecklist.some((n) => sameTask(n, c)));
+        setChecklist(nextChecklist);
+        setRequestText(source);
+        let sections = [];
+        if (brief) {
+          try {
+            const next = normalizeBriefForUi(await withRetry(() => api.generateBrief({ analysis: data })));
+            next.checklist = nextChecklist;
+            sections = changedSections(brief, next, data.removed_requirements || []);
+            setBrief(next);
+          } catch {
+            setBrief({ ...brief, checklist: nextChecklist, stale: true });
+            notify('Analysis updated, but the brief could not be. Regenerate it in the Brief tab.');
+          }
+        }
+        setChanges({ ...diff, tasks: added.map((c) => c.task), dropped: gone.map((c) => c.task), sections });
+      } else {
+        setChanges(null);
+        setPrevious(null);
+        rememberAsked([]);
+        setChecklist(fresh);
+      }
       setQuestions(normalizeQuestionsForUi(data.client_questions));
       setBriefError(null);
       setQuestionsError(null);
       setActiveTab('analysis');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      return true;
     } catch (error) {
+      if (isFollowUp) notify(error?.message || 'Update failed. Your results are unchanged.');
       setAnalysisError(
         error?.message || 'The analysis could not be completed. Please try again.',
       );
@@ -117,17 +192,27 @@ export default function App() {
     }
   };
 
+  const undoUpdate = () => {
+    setRequestText(previous.requestText);
+    setAnalysis(previous.analysis);
+    setBrief(previous.brief);
+    setChecklist(previous.checklist);
+    setQuestions(previous.questions);
+    setPrevious(null);
+    setChanges(null);
+  };
+
   async function runGenerateBrief() {
-    if (!analysis) return;
+    if (!analysis || briefBusyRef.current) return;
+    briefBusyRef.current = true;
     setBriefGenerating(true);
     setBriefError(null);
     try {
-      const data = await api.generateBrief({ analysis });
+      const data = await withRetry(() => api.generateBrief({ analysis }));
       const normalized = normalizeBriefForUi(data);
       if (!normalized) return;
-      const nextChecklist = normalized.checklist.length
-        ? normalized.checklist
-        : checklist;
+      // Regenerating must not wipe task statuses, notes or tasks you added.
+      const nextChecklist = checklist.length ? checklist : normalized.checklist;
       normalized.checklist = nextChecklist;
       setBrief(normalized);
       setChecklist(nextChecklist);
@@ -139,6 +224,7 @@ export default function App() {
         retry: () => runGenerateBrief(),
       });
     } finally {
+      briefBusyRef.current = false;
       setBriefGenerating(false);
     }
   }
@@ -155,9 +241,8 @@ export default function App() {
       });
       const normalized = normalizeBriefForUi(data);
       if (!normalized) return false;
-      const nextChecklist = normalized.checklist.length
-        ? normalized.checklist
-        : checklist;
+      // Regenerating must not wipe task statuses, notes or tasks you added.
+      const nextChecklist = brief || !normalized.checklist.length ? checklist : normalized.checklist;
       normalized.checklist = nextChecklist;
       setBrief(normalized);
       setChecklist(nextChecklist);
@@ -181,6 +266,8 @@ export default function App() {
   };
 
   const handleChecklistChange = (next) => {
+    const before = new Map(checklist.map((c) => [c.id, JSON.stringify(c)]));
+    next = next.map((c) => (before.get(c.id) === JSON.stringify(c) ? c : { ...c, touched: true }));
     setChecklist(next);
     setBrief((prev) => (prev ? { ...prev, checklist: next } : prev));
   };
@@ -261,6 +348,7 @@ export default function App() {
 
   const resetAll = () => {
     clearSession();
+    rememberAsked([]);
     setAnalysis(null);
     setBrief(null);
     setChecklist([]);
@@ -286,6 +374,20 @@ export default function App() {
     resetAll();
   };
 
+  // Browser Back would leave the app, so ask about starting a new request instead.
+  const hasResults = Boolean(analysis);
+  useEffect(() => {
+    if (!hasResults) return undefined;
+    if (!window.history.state?.briefready) window.history.pushState({ briefready: true }, '');
+    const onBack = () => {
+      if (window.location.hash) return; // in-page links such as "Skip to main content"
+      window.history.pushState({ briefready: true }, '');
+      handleNewRequest();
+    };
+    window.addEventListener('popstate', onBack);
+    return () => window.removeEventListener('popstate', onBack);
+  }, [hasResults]);
+
   return (
     <div className="app-shell" id="top">
       <a className="skip-link" href="#main-content">
@@ -298,6 +400,15 @@ export default function App() {
       />
 
       {analysis ? (
+        <SaveStatus watch={JSON.stringify([requestText, brief, checklist, questions])} onClear={handleNewRequest} />
+      ) : null}
+
+      {analysis ? (
+        <FollowUp text={requestText} changes={changes} loading={analysisLoading} onSubmit={runAnalyze} analysis={analysis} onUndo={previous ? undoUpdate : null} asked={asked} />
+      ) : null}
+
+      {analysis ? (
+        <ChangedSections.Provider value={changes?.sections || []}>
         <Workspace
           analysis={analysis}
           brief={brief}
@@ -309,6 +420,7 @@ export default function App() {
           onCopyBrief={handleCopyBrief}
           onDownloadBriefMd={handleDownloadBriefMd}
           onDownloadBriefTxt={handleDownloadBriefTxt}
+          briefGenerating={briefGenerating}
           briefRefining={briefRefining}
           briefError={briefError}
           onGenerateBrief={runGenerateBrief}
@@ -322,10 +434,13 @@ export default function App() {
           questionsError={questionsError}
           onNotify={notify}
         />
+        </ChangedSections.Provider>
       ) : (
         <Landing
           requestText={requestText}
           onRequestTextChange={handleTextChange}
+          clientName={clientName}
+          onClientChange={chooseClient}
           onClear={handleClear}
           onTrySample={handleTrySample}
           onAnalyze={runAnalyze}
@@ -342,7 +457,7 @@ export default function App() {
       <Modal
         open={newRequestOpen}
         title="Start a new request?"
-        description="This clears the current analysis, brief, checklist and questions from this browser. Copy or download anything you need first."
+        description="This clears the current analysis, brief, checklist and questions from this tab. Copy or download anything you need first."
         confirmLabel="Start new request"
         cancelLabel="Keep current results"
         onConfirm={resetAll}

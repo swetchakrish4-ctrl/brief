@@ -33,6 +33,7 @@ class AnalyzeRequest(StrictModel):
         ...,
         description="The original client request text. Validated against configured limits.",
     )
+    client_name: str = Field("", max_length=80, description="Which thread sender is the client.")
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +231,7 @@ class AnalysisData(StrictModel):
     acceptance_criteria: list[AcceptanceCriterion] = Field(default_factory=list)
     checklist: list[ChecklistItem] = Field(default_factory=list)
     client_questions: list[ClientQuestion] = Field(default_factory=list)
+    removed_requirements: list[str] = Field(default_factory=list)
 
 
 class AnalysisSummary(StrictModel):

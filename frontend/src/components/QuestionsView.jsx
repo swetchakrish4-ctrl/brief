@@ -28,6 +28,7 @@ export default function QuestionsView({
   error,
   onNotify,
 }) {
+  const [message, setMessage] = useState(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const list = Array.isArray(questions) ? questions : [];
   const groups = groupQuestions(list);
@@ -113,14 +114,40 @@ export default function QuestionsView({
     }
   };
 
+  const formatMessage = () => {
+    const rank = (q) => PRIORITY_ORDER.indexOf(q.priority);
+    const lines = [...list].filter((q) => q.question.trim()).sort((a, b) => rank(a) - rank(b))
+      .map((q, n) => `${n + 1}. ${q.question.trim()}`);
+    return `Hi!\n\nThank you for the details. Before I start, could you help me with these?\n\n${lines.join('\n')}\n\nThank you!`;
+  };
+
+  const copyMessage = async () => {
+    try {
+      await copyText(message);
+      onNotify?.('Message copied.', 'success');
+    } catch {
+      onNotify?.('Could not copy the message.');
+    }
+  };
+
   return (
     <div className="view-stack">
+      {message !== null ? (
+        <div className="follow-up">
+          <label htmlFor="client-message">Ready-to-send message (edit before sending)</label>
+          <textarea id="client-message" rows={10} value={message} onChange={(e) => setMessage(e.target.value)} />
+          <button type="button" className="btn btn-secondary btn-sm" onClick={copyMessage}>Copy</button>
+          <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(message)}`}>Open in WhatsApp</a>
+          <a className="btn btn-secondary btn-sm" href={`mailto:?subject=${encodeURIComponent('A few questions about your project')}&body=${encodeURIComponent(message)}`}>Open in email</a>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMessage(null)}>Close</button>
+        </div>
+      ) : null}
       <div className="view-toolbar">
         <div>
           <h2 className="view-title">Client questions</h2>
           <p className="view-subtitle">
             Clarifications grouped by priority. Edit, add or copy questions to send to your
-            client. Changes are saved in this browser.
+            client. Changes are saved in this tab.
           </p>
         </div>
         <div className="view-actions">
@@ -141,6 +168,9 @@ export default function QuestionsView({
           >
             <Copy size={15} aria-hidden="true" />
             Copy by priority
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={!list.length} onClick={() => setMessage(formatMessage())}>
+            Format for WhatsApp / Email
           </button>
           <button
             type="button"

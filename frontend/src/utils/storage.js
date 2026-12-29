@@ -7,7 +7,7 @@ function isObject(value) {
 export function loadSession() {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!isObject(parsed)) return null;
@@ -27,7 +27,7 @@ export function loadSession() {
 export function saveSession(session) {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
   } catch {
     // Storage can be unavailable (private mode or quota). The app still works in memory.
   }
@@ -36,7 +36,7 @@ export function saveSession(session) {
 export function clearSession() {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(STORAGE_KEY);
   } catch {
     // Ignore storage errors.
   }

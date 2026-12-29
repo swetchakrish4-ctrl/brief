@@ -33,6 +33,7 @@ export function normalizeChecklistForUi(items) {
         typeof item?.related_finding_id === 'string' && item.related_finding_id
           ? item.related_finding_id
           : null,
+      touched: Boolean(item?.touched),
       notes: typeof item?.notes === 'string' ? item.notes : '',
     };
   });
@@ -67,6 +68,7 @@ export function groupQuestions(questions) {
 export function normalizeBriefForUi(brief) {
   if (!brief || typeof brief !== 'object') return null;
   return {
+    stale: Boolean(brief.stale),
     project_title: typeof brief.project_title === 'string' ? brief.project_title : '',
     project_overview: typeof brief.project_overview === 'string' ? brief.project_overview : '',
     project_objective: typeof brief.project_objective === 'string' ? brief.project_objective : '',

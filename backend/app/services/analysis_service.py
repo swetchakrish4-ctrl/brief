@@ -51,6 +51,8 @@ from app.services.ai_provider import (
 )
 from app.services.contradictions import (
     ai_mentions_pricing_conflict,
+    detect_budget_scope_contradiction,
+    detect_page_contradiction,
     detect_pricing_contradiction,
 )
 from app.services.derivation import (
@@ -68,6 +70,23 @@ from app.services.derivation import (
     sort_and_group_questions,
 )
 from app.services.evidence import validate_evidence
+from app.services.removals import apply_values, clean_exclusions, drop_items, drop_sentences, late_changes, mentions, removed_terms, scrub, strip_exclusions, superseded_values, trim_quotes
+from app.services.quality import (
+    add_deadline,
+    add_plain_request,
+    bad_shape,
+    basic_gaps,
+    demote_conflicts,
+    drop_responsive,
+    readable_dependencies,
+    one_line_unknowns,
+    polish_brief,
+    show_deadline,
+    slim_for_brief,
+    strip_inventions,
+    unique_tasks,
+    widen_quotes,
+)
 from app.services.fallback_engine import (
     FALLBACK_MODEL_NAME,
     FALLBACK_NOTICE,
@@ -389,6 +408,9 @@ def _merge_contradictions(
     if rule_item and not any(ai_mentions_pricing_conflict(item) for item in ai_items):
         merged.append(rule_item)
     merged.extend(ai_items)
+    page_item = detect_page_contradiction(source_text)
+    if page_item and not any("page" in item.title.lower() for item in ai_items):
+        merged.append(page_item)
     return assign_ids(merged, "X")
 
 
@@ -657,6 +679,75 @@ def postprocess_analysis(
         normalize_whitespace(draft.project_objective) or "To be confirmed with the client."
     )
 
+    removed = removed_terms(source_text)
+    if removed:
+        confirmed = [f for f in confirmed if not mentions(f.title, removed)]
+        unclear = [f for f in unclear if not mentions(f.title, removed)]
+        deliverables = [d for d in deliverables if not mentions(d.title, removed)]
+        project_title = scrub(project_title, removed)
+        project_overview = scrub(project_overview, removed)
+        project_objective = scrub(project_objective, removed)
+        project_overview = drop_sentences(project_overview, removed)
+        project_objective = drop_sentences(project_objective, removed)
+        confirmed = trim_quotes(confirmed, removed)
+        confirmed = clean_exclusions(confirmed, removed)
+        deliverables = clean_exclusions(deliverables, removed)
+        project_objective = strip_exclusions(project_objective, removed)
+        project_overview = strip_exclusions(project_overview, removed)
+        checklist = drop_items(checklist, removed)
+        responsibilities = drop_items(responsibilities, removed)
+        assumptions = drop_items(assumptions, removed)
+        acceptance_criteria = drop_items(acceptance_criteria, removed)
+        dependencies = drop_items(dependencies, removed)
+        questions_all = drop_items(questions_all, removed)
+
+    replaced = superseded_values(source_text)
+    if replaced:
+        confirmed = apply_values(confirmed, replaced, source_text)
+        deliverables = apply_values(deliverables, replaced, source_text)
+        timeline = apply_values(timeline, replaced, source_text)
+        checklist = apply_values(checklist, replaced, source_text)
+
+    confirmed, unclear = demote_conflicts(confirmed, unclear, potential_contradictions, source_text)
+    confirmed = add_plain_request(confirmed, unclear, source_text)
+    clash = detect_budget_scope_contradiction(source_text)
+    if clash and not any("budget" in c.title.lower() for c in potential_contradictions):
+        potential_contradictions = [*potential_contradictions, clash.model_copy(update={"id": "X801"})]
+    potential_contradictions = list(potential_contradictions) + [
+        ContradictionFinding(
+            id=f"X9{n:02d}",
+            title=f"Changed during the thread: {old} to {new}",
+            statements=[old, new],
+            explanation=f"An earlier message said {old}; a later one says {new}.",
+            impact="Work planned around the earlier value may need to change.",
+            suggested_question=f"Please confirm that {new} is final.",
+            priority="high",
+        )
+        for n, (old, new) in enumerate(late_changes(source_text), 1)
+    ]
+    confirmed = add_deadline(confirmed, unclear, source_text)
+    unclear, unknowns = one_line_unknowns(unclear, source_text)
+    missing = strip_inventions([*missing, *unknowns], source_text)
+    if len(confirmed) >= 4:  # a detailed request
+        missing, questions_all = basic_gaps(missing, questions_all, source_text)
+    deliverables = strip_inventions(deliverables, source_text)
+    assumptions = strip_inventions(assumptions, source_text)
+    responsibilities = strip_inventions(responsibilities, source_text)
+    acceptance_criteria = strip_inventions(acceptance_criteria, source_text)
+    checklist = unique_tasks(strip_inventions(checklist, source_text))
+    if "responsive" not in source_text.lower():
+        project_title = drop_responsive(project_title)
+        project_overview = drop_responsive(project_overview)
+        project_objective = drop_responsive(project_objective)
+    if project_objective.lower().replace("_", " ").startswith("to be confirmed"):
+        project_objective = "To be confirmed with the client."
+    confirmed = strip_inventions(widen_quotes(confirmed, source_text), source_text)
+    questions_all = strip_inventions(questions_all, source_text)
+    dependencies = strip_inventions(dependencies, source_text)
+    dependencies = readable_dependencies(dependencies, [*confirmed, *unclear])
+    vague_phrases = readable_dependencies(vague_phrases, [*confirmed, *unclear])
+    project_overview = re.sub(r"\s*Source quote:.*", "", project_overview).strip() or project_overview
+
     summary = AnalysisSummary(
         total_confirmed=len(confirmed),
         total_unclear=len(unclear),
@@ -711,6 +802,7 @@ def postprocess_analysis(
         acceptance_criteria=acceptance_criteria,
         checklist=checklist,
         client_questions=questions_all,
+        removed_requirements=removed,
         summary=summary,
         meta=meta,
     )
@@ -740,6 +832,9 @@ async def analyze_request(
         return postprocess_analysis(
             draft, source, provider=provider, engine="development_fallback"
         )
+
+    if bad_shape(raw_data):
+        raise AIResponseParseError(detail="Analysis lists had the wrong type")
 
     try:
         raw = RawAnalysis.model_validate(raw_data)
@@ -877,7 +972,7 @@ async def generate_brief(
     try:
         raw_data = await provider.complete_json(
             BRIEF_SYSTEM_PROMPT,
-            build_brief_user_prompt(analysis_dump, instructions or None, current_dump),
+            build_brief_user_prompt(slim_for_brief(analysis_dump), instructions or None, current_dump),
         )
     except AIProviderNotConfiguredError:
         if not settings.ai_allow_dev_fallback:
@@ -898,6 +993,8 @@ async def generate_brief(
         ) from exc
 
     draft = normalize_brief_draft(_brief_from_raw(raw), analysis)
+    draft.timeline = show_deadline(draft.timeline, analysis.confirmed)
+    draft = polish_brief(draft, analysis.confirmed)
     return BriefResponse(**draft.model_dump(), meta=_generation_meta(provider, "ai"))
 
 

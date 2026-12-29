@@ -32,21 +32,13 @@ def test_health_reports_unconfigured_provider():
     assert body["dev_fallback_enabled"] is False
 
 
-def test_root_endpoint_serves_frontend_spa():
-    """The root "/" serves the built React SPA (index.html) so the app works
-    as a single-origin deploy (e.g. Hugging Face Spaces, Docker). API routes
-    under /api/* remain active and take priority over the SPA fallback."""
+def test_root_endpoint_lists_docs_and_health():
     client = make_client()
     response = client.get("/")
     assert response.status_code == 200
-    assert response.headers.get("content-type", "").startswith("text/html")
-    body = response.text
-    assert "<html" in body.lower()
-    assert '<div id="root">' in body or 'id="root"' in body or 'root' in body
-    # The SPA fallback also serves index.html for client-side routes.
-    spa_response = client.get("/workspace")
-    assert spa_response.status_code == 200
-    assert spa_response.headers.get("content-type", "").startswith("text/html")
+    body = response.json()
+    assert body["docs"] == "/docs"
+    assert body["health"] == "/api/health"
 
 
 def test_unknown_route_returns_structured_error():

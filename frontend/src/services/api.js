@@ -1,11 +1,6 @@
-const RAW_BASE = import.meta?.env?.VITE_API_BASE_URL ?? '';
-const RAW_BASE_TRIM = typeof RAW_BASE === 'string' ? RAW_BASE.trim().replace(/\/+$/, '') : '';
-
-// When the env var is unset or empty, use relative paths so the frontend
-// calls the FastAPI backend on the same origin (e.g. Hugging Face Spaces,
-// Docker, or any single-origin deploy). Set VITE_API_BASE_URL for a
-// separate backend, for example http://localhost:8000 in local development.
-const API_BASE_URL = RAW_BASE_TRIM;
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : 'http://localhost:8000')
+).replace(/\/+$/, '');
 
 const DEFAULT_TIMEOUT_MS = 70000;
 
@@ -101,10 +96,10 @@ async function request(path, { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT
   return payload;
 }
 
-export function analyzeRequest(requestText) {
+export function analyzeRequest(requestText, clientName = '') {
   return request('/api/analyze', {
     method: 'POST',
-    body: { request_text: requestText },
+    body: { request_text: requestText, client_name: clientName },
   });
 }
 
@@ -123,5 +118,5 @@ export function generateQuestions({ analysis, instructions, currentQuestions }) 
 }
 
 export function getApiBaseUrl() {
-  return API_BASE_URL || window.location.origin;
+  return API_BASE_URL;
 }

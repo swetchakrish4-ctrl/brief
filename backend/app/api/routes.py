@@ -14,6 +14,7 @@ from app.schemas.health import HealthResponse
 from app.schemas.questions import QuestionsRequest, QuestionsResponse
 from app.services import analysis_service
 from app.services.ai_provider import AIProvider
+from app.services.thread import only_client
 
 router = APIRouter(prefix="/api", tags=["briefready"])
 
@@ -49,9 +50,10 @@ async def analyze(
     provider: AIProvider = Depends(get_ai_provider),
 ) -> AnalysisResponse:
     """Analyse the original client request and return a validated structured analysis."""
-    return await analysis_service.analyze_request(
+    result = await analysis_service.analyze_request(
         payload.request_text, settings=settings, provider=provider
     )
+    return only_client(result, payload.request_text, payload.client_name.strip())
 
 
 @router.post("/generate-brief", response_model=BriefResponse)

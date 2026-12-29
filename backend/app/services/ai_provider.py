@@ -222,6 +222,13 @@ class OpenAICompatibleProvider(AIProvider):
             "response_format": {"type": "json_object"},
         }
 
+        if "api.groq.com" in self._base_url:
+            # The free tier counts prompt + max_tokens against 8,000 tokens a minute.
+            estimate = (len(system_prompt) + len(user_prompt)) // 3
+            payload["max_tokens"] = max(1500, min(self._max_tokens, 7500 - estimate))
+            if "gpt-oss" in self.model:
+                payload["reasoning_effort"] = "low"
+
         def parse(data: dict[str, Any]) -> dict[str, Any]:
             return extract_json_object(_extract_choice_text(data))
 

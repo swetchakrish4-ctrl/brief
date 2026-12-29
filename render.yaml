@@ -1,20 +1,18 @@
 services:
   - type: web
-    name: briefready
+    name: briefready-api
     runtime: docker
-    plan: free
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
     healthCheckPath: /api/health
+    region: oregon
     envVars:
       - key: APP_ENV
         value: production
       - key: AI_PROVIDER
-        value: openai
+        value: groq
       - key: AI_API_KEY
         sync: false
       - key: AI_MODEL
-        sync: false
+        value: openai/gpt-oss-120b
       - key: AI_BASE_URL
         sync: false
       - key: AI_TIMEOUT_SECONDS
@@ -24,7 +22,7 @@ services:
       - key: AI_ALLOW_DEV_FALLBACK
         value: "false"
       - key: CORS_ORIGINS
-        value: "*"
+        sync: false
       - key: MIN_REQUEST_CHARS
         value: "10"
       - key: MAX_REQUEST_CHARS

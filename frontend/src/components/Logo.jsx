@@ -6,7 +6,6 @@ export default function Logo({ onClick }) {
       type="button"
       className="brand"
       onClick={onClick}
-      aria-label="BriefReady — back to top"
     >
       <span className="brand-mark" aria-hidden="true">
         <ClipboardCheck size={18} strokeWidth={2.2} />

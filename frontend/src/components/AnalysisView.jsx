@@ -245,10 +245,10 @@ export default function AnalysisView({
                 </p>
                 {item.suggested_question ? (
                   <div className="suggested-block">
-                    <h4 className="detail-label">
+                    <p className="detail-label">
                       <MessageSquare size={14} aria-hidden="true" />
                       Suggested question
-                    </h4>
+                    </p>
                     <p className="suggested-text">{item.suggested_question}</p>
                   </div>
                 ) : null}
@@ -310,10 +310,10 @@ export default function AnalysisView({
                 ) : null}
                 {item.suggested_question ? (
                   <div className="suggested-block">
-                    <h4 className="detail-label">
+                    <p className="detail-label">
                       <MessageSquare size={14} aria-hidden="true" />
                       Suggested clarification
-                    </h4>
+                    </p>
                     <p className="suggested-text">{item.suggested_question}</p>
                   </div>
                 ) : null}

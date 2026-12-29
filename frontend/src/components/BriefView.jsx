@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { ChangedSections } from '../utils/changedContext';
 import { useState } from 'react';
 import {
   AlertCircle,
@@ -19,14 +21,15 @@ import Notice from './Notice';
 import { SUGGESTED_ACCEPTANCE_NOTE } from '../utils/constants';
 
 function BriefSection({ number, title, description, children }) {
+  const updated = useContext(ChangedSections).includes(title.toLowerCase());
   return (
-    <section className="panel brief-section">
+    <section className={`panel brief-section${updated ? ' is-updated' : ''}`}>
       <div className="brief-section-head">
         <span className="section-number" aria-hidden="true">
           {number}
         </span>
         <div>
-          <h3 className="brief-section-title">{title}</h3>
+          <h3 className="brief-section-title">{title}{updated ? <mark className="updated-tag">Updated</mark> : null}</h3>
           {description ? <p className="brief-section-subtitle">{description}</p> : null}
         </div>
       </div>
@@ -47,6 +50,7 @@ export default function BriefView({
   onUpdate,
   onOpenChecklist,
 }) {
+  const detailsUpdated = useContext(ChangedSections).some((n) => n.startsWith('project '));
   const [instructions, setInstructions] = useState('');
   const [instructionsError, setInstructionsError] = useState('');
 
@@ -101,7 +105,7 @@ export default function BriefView({
             </div>
           ) : null}
           <p className="empty-footnote">
-            Every section can be edited after generation. Changes are saved in this browser.
+            Every section can be edited after generation. Changes are saved in this tab.
           </p>
         </section>
       </div>
@@ -134,12 +138,12 @@ export default function BriefView({
       {meta?.is_ai_generated ? (
         <Notice variant="ai" title="AI-generated brief">
           Review every section before sharing. You can edit each field below, and your changes
-          are saved in this browser.
+          are saved in this tab.
         </Notice>
       ) : null}
       {!meta?.is_ai_generated && !meta?.fallback_notice ? (
         <Notice variant="info" title="Editable brief">
-          Every section below is editable. Changes are saved in this browser.
+          Every section below is editable. Changes are saved in this tab.
         </Notice>
       ) : null}
 
@@ -195,15 +199,23 @@ export default function BriefView({
         ) : null}
       </form>
 
-      <section className="panel brief-section" aria-labelledby="brief-details-title">
+      <div className="view-actions">
+        {brief.stale ? <p role="alert"><mark>This brief is out of date: it was not rebuilt after the last client reply.</mark></p> : null}
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onGenerate} disabled={generating || refining}>
+          {generating ? 'Regenerating…' : 'Regenerate brief'}
+        </button>
+        <small>Replaces your edits to the brief.</small>
+      </div>
+
+      <section className={`panel brief-section${detailsUpdated ? ' is-updated' : ''}`} aria-labelledby="brief-details-title">
         <div className="brief-section-head">
           <span className="section-number" aria-hidden="true">
             1
           </span>
           <div>
-            <h3 className="brief-section-title" id="brief-details-title">
+            <h2 className="brief-section-title" id="brief-details-title">
               Project overview and objective
-            </h3>
+            </h2>
             <p className="brief-section-subtitle">
               Edit the project title, overview and objective. Unclear goals stay marked as to be
               confirmed.

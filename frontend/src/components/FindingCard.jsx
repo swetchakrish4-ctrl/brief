@@ -89,10 +89,10 @@ export default function FindingCard({ finding, type, expanded, onToggle }) {
           {type === 'unclear' ? (
             <>
               <div className="detail-row">
-                <h4 className="detail-label">
+                <p className="detail-label">
                   <AlertTriangle size={14} aria-hidden="true" />
                   Why it is unclear
-                </h4>
+                </p>
                 <p className="detail-text">{finding.reason || 'The client did not give enough detail.'}</p>
               </div>
               <div className="evidence-block">
@@ -116,10 +116,10 @@ export default function FindingCard({ finding, type, expanded, onToggle }) {
               </div>
               {finding.suggested_question ? (
                 <div className="suggested-block">
-                  <h4 className="detail-label">
+                  <p className="detail-label">
                     <MessageSquare size={14} aria-hidden="true" />
                     Suggested clarification
-                  </h4>
+                  </p>
                   <p className="suggested-text">{finding.suggested_question}</p>
                 </div>
               ) : null}
@@ -129,17 +129,17 @@ export default function FindingCard({ finding, type, expanded, onToggle }) {
           {type === 'missing' ? (
             <>
               <div className="detail-row">
-                <h4 className="detail-label">
+                <p className="detail-label">
                   <HelpCircle size={14} aria-hidden="true" />
                   Why it is missing
-                </h4>
+                </p>
                 <p className="detail-text">
                   {finding.reason || 'The client did not provide this detail.'}
                 </p>
               </div>
               {finding.impact ? (
                 <div className="detail-row">
-                  <h4 className="detail-label">Why it matters</h4>
+                  <p className="detail-label">Why it matters</p>
                   <p className="detail-text">{finding.impact}</p>
                 </div>
               ) : null}
@@ -155,10 +155,10 @@ export default function FindingCard({ finding, type, expanded, onToggle }) {
               </div>
               {finding.suggested_question ? (
                 <div className="suggested-block">
-                  <h4 className="detail-label">
+                  <p className="detail-label">
                     <MessageSquare size={14} aria-hidden="true" />
                     Suggested question
-                  </h4>
+                  </p>
                   <p className="suggested-text">{finding.suggested_question}</p>
                 </div>
               ) : null}
